@@ -1,0 +1,29 @@
+# cmey's pinned build of ib-gateway-docker
+
+A private copy of [gnzsnz/ib-gateway-docker](https://github.com/gnzsnz/ib-gateway-docker), based on upstream
+commit `88b149d` (stable 10.50.1j, IBC 3.24.2). Only `stable/Dockerfile` (gateway, x86_64) is built here.
+
+## What differs from upstream
+
+- **Pinned hashes in the Dockerfile.** The IB Gateway installer and the IBC zip must match a SHA-256 written in
+  `stable/Dockerfile`. Upstream downloads the `.sha256` next to the installer from its own GitHub release, which
+  only catches a broken download, not a swapped file. IBC had no checksum at all upstream.
+- **IBKR first.** The installer is tried straight from IBKR's download server, then from the gnzsnz mirror. The
+  build log says which one matched (`cmey: IB Gateway installer from IBKR matches the pinned SHA-256` proves
+  the pinned hash is IBKR's own file).
+- **Base image pinned by digest** (`ubuntu:26.04@sha256:...`).
+- **No sudo.** Upstream gives the `ibgateway` user passwordless sudo; the gateway scripts never use it.
+- **One workflow**, `.github/workflows/build-pinned.yml`: builds and pushes `ghcr.io/cmey/ib-gateway:<version>-<commit>`
+  and prints the digest in the run summary. Actions are pinned to commit SHAs. Upstream's workflows (auto
+  releases, auto PRs, scheduled rebuilds) are removed, so nothing changes unless you push.
+
+## Updating to a new IB Gateway / IBC version
+
+1. `git fetch upstream && git merge upstream/master` (expect a conflict in `stable/Dockerfile`: keep this
+   repo's structure and take upstream's new `IB_GATEWAY_VERSION` / `IBC_VERSION`). Read the upstream diff of
+   `image-files/scripts/` and `image-files/config/` before merging.
+2. Get the new hashes: `sha256sum` of `ibgateway-stable-standalone-linux-x64.sh` downloaded from IBKR
+   (https://download2.interactivebrokers.com/installers/ibgateway/stable-standalone/ibgateway-stable-standalone-linux-x64.sh)
+   and of `IBCLinux-<version>.zip` from https://github.com/IbcAlpha/IBC/releases.
+3. Put them in `IB_GATEWAY_SHA256_X64` and `IBC_SHA256`, push to `master`, and copy the new digest from the
+   workflow summary into `deploy/docker-compose.yml` in cmey/trading.

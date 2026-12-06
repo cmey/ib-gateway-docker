@@ -6,13 +6,20 @@
 ##############################################################################
 
 # hadolint global ignore=DL3008,DL4006
-FROM ubuntu:26.04 AS setup
+# cmey: base image pinned by digest
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS setup
 
 ENV IB_GATEWAY_VERSION=10.50.1j
 ENV IB_GATEWAY_CHANNEL=stable
 ENV IBC_VERSION=3.24.2
 ARG DEBIAN_FRONTEND=noninteractive
+# cmey: the installer and IBC are pinned by SHA-256 written HERE, not fetched next to the file.
+# The installer is tried straight from IBKR first (only works while IBKR still serves this version
+# as "stable"), then from the gnzsnz mirror. Whatever the source, the hash below must match.
+ARG IB_GATEWAY_SHA256_X64="a4cccf173fbe0cc7c02d3c62914694d61e79856f68ec2adbe31e7a7a23aa173e"
+ARG IB_GATEWAY_IBKR_URL="https://download2.interactivebrokers.com/installers/ibgateway/stable-standalone/ibgateway-stable-standalone-linux-x64.sh"
 ARG IB_GATEWAY_REPO="https://github.com/gnzsnz/ib-gateway-docker"
+ARG IBC_SHA256="cc097ca1dfa75413a5fbe02e4743050af15f3308eb6a97c769b3cff9850c80c5"
 ARG IBC_FILE="IBCLinux-${IBC_VERSION}.zip"
 ARG IBC_REPO="https://github.com/IbcAlpha/IBC"
 ARG IBC_URL="${IBC_REPO}/releases/download/${IBC_VERSION}/${IBC_FILE}"
@@ -25,26 +32,27 @@ RUN apt-get update -y && \
   curl ca-certificates unzip && \
   apt-get clean && \
   rm -rf /var/lib/apt/lists/* && \
-  if [ "$(uname -m)" = "aarch64" ]; then \
-     ARCH="arm" ; \
-  else \
-     ARCH="x64" ; \
+  if [ "$(uname -m)" != "x86_64" ]; then \
+     echo "cmey: only x86_64 is pinned" ; exit 1 ; \
   fi && \
-  IB_GATEWAY_FILE="ibgateway-${IB_GATEWAY_VERSION}-standalone-linux-${ARCH}.sh" && \
-  IB_GATEWAY_URL="${IB_GATEWAY_REPO}/releases/download/ibgateway-${IB_GATEWAY_CHANNEL}%40${IB_GATEWAY_VERSION}/${IB_GATEWAY_FILE}" && \
-# Install IB Gateway
-# Use this instead of "RUN curl .." to install a local file:
-#COPY ibgateway-${IB_GATEWAY_VERSION}-standalone-linux-x64.sh .
-  curl -sSOL "${IB_GATEWAY_URL}" && \
-  curl -sSOL "${IB_GATEWAY_URL}.sha256" && \
-  sha256sum --check "./${IB_GATEWAY_FILE}.sha256" &&\
+  IB_GATEWAY_FILE="ibgateway-${IB_GATEWAY_VERSION}-standalone-linux-x64.sh" && \
+  IB_GATEWAY_MIRROR_URL="${IB_GATEWAY_REPO}/releases/download/ibgateway-${IB_GATEWAY_CHANNEL}%40${IB_GATEWAY_VERSION}/${IB_GATEWAY_FILE}" && \
+  echo "${IB_GATEWAY_SHA256_X64}  ${IB_GATEWAY_FILE}" > "${IB_GATEWAY_FILE}.sha256" && \
+  if curl -fsSL -o "${IB_GATEWAY_FILE}" "${IB_GATEWAY_IBKR_URL}" && sha256sum --check "${IB_GATEWAY_FILE}.sha256" ; then \
+    echo "cmey: IB Gateway installer from IBKR matches the pinned SHA-256" ; \
+  else \
+    echo "cmey: IBKR no longer serves the pinned version, using the mirror (pinned SHA-256 still enforced)" && \
+    curl -fsSL -o "${IB_GATEWAY_FILE}" "${IB_GATEWAY_MIRROR_URL}" && \
+    sha256sum --check "${IB_GATEWAY_FILE}.sha256" ; \
+  fi && \
   chmod a+x "./${IB_GATEWAY_FILE}" && \
   "./${IB_GATEWAY_FILE}" -q -dir "/root/Jts/ibgateway/${IB_GATEWAY_VERSION}" && \
   if [ -d "/root/Jts/ibgateway/${IB_GATEWAY_VERSION}/jre" ]; then \
     echo "/home/ibgateway/Jts/ibgateway/${IB_GATEWAY_VERSION}/jre" > "/root/Jts/ibgateway/${IB_GATEWAY_VERSION}/.install4j/inst_jre.cfg" ; \
   fi && \
   # Install IBC
-  curl -sSOL "${IBC_URL}" && \
+  curl -fsSOL "${IBC_URL}" && \
+  echo "${IBC_SHA256}  ${IBC_FILE}" | sha256sum --check && \
   mkdir /root/ibc && \
   unzip "./${IBC_FILE}" -d /root/ibc && \
   chmod -R u+x /root/ibc/*.sh && \
@@ -60,7 +68,7 @@ COPY ./scripts /root/scripts
 # Build Stage: build production image
 ##############################################################################
 
-FROM ubuntu:26.04
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 ENV IB_GATEWAY_VERSION=10.50.1j
 # IB Gateway user constants
@@ -86,7 +94,7 @@ COPY --chown=${USER_ID}:${USER_GID} --from=setup /root/ ${HOME}
 RUN apt-get update -y && \
   apt-get upgrade -y && \
   apt-get install --no-install-recommends --yes \
-  gettext-base socat xvfb x11vnc sshpass openssh-client sudo telnet ca-certificates \
+  gettext-base socat xvfb x11vnc sshpass openssh-client telnet ca-certificates \
   libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libc6 libcairo2 libcups2 libdbus-1-3 \
   libdrm2 libexpat1 libgbm1 libglib2.0-0 libgtk-3-0 libnspr4 libnss3 libpango-1.0-0 \
   libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 \
@@ -98,7 +106,6 @@ RUN apt-get update -y && \
   ;fi && \
   groupadd --gid ${USER_GID} ibgateway && \
   useradd -ms /bin/bash --uid ${USER_ID} --gid ${USER_GID} ibgateway && \
-  echo "ibgateway ALL=(ALL) NOPASSWD:ALL" | tee -a /etc/sudoers && \
   chmod a+x ${SCRIPT_PATH}/*.sh && \
   mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
 
@@ -108,8 +115,8 @@ WORKDIR ${HOME}
 # Start run script
 CMD ["/home/ibgateway/scripts/run.sh"]
 
-LABEL org.opencontainers.image.source=https://github.com/gnzsnz/ib-gateway-docker
-LABEL org.opencontainers.image.url=https://github.com/gnzsnz/ib-gateway-docker/pkgs/container/ib-gateway
+LABEL org.opencontainers.image.source=https://github.com/cmey/ib-gateway-docker
+LABEL org.opencontainers.image.url=https://github.com/cmey/ib-gateway-docker/pkgs/container/ib-gateway
 LABEL org.opencontainers.image.description="Docker image with IB Gateway and IBC "
 LABEL org.opencontainers.image.licenses="Apache License Version 2.0"
-LABEL org.opencontainers.image.version=${IB_GATEWAY_VERSION}-${IB_GATEWAY_RELEASE_CHANNEL}
+LABEL org.opencontainers.image.version=${IB_GATEWAY_VERSION}-stable
