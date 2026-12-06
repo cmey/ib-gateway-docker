@@ -1,6 +1,6 @@
 # cmey's pinned build of ib-gateway-docker
 
-A private copy of [gnzsnz/ib-gateway-docker](https://github.com/gnzsnz/ib-gateway-docker), based on upstream
+A fork of [gnzsnz/ib-gateway-docker](https://github.com/gnzsnz/ib-gateway-docker), based on upstream
 commit `88b149d` (stable 10.50.1j, IBC 3.24.2). Only `stable/Dockerfile` (gateway, x86_64) is built here.
 
 ## What differs from upstream
@@ -17,11 +17,18 @@ commit `88b149d` (stable 10.50.1j, IBC 3.24.2). Only `stable/Dockerfile` (gatewa
   and prints the digest in the run summary. Actions are pinned to commit SHAs. Upstream's workflows (auto
   releases, auto PRs, scheduled rebuilds) are removed, so nothing changes unless you push.
 
+## One-time setup
+
+GitHub disables Actions on a fork until you turn them on: Actions tab, "I understand my workflows, go ahead
+and enable them". The package `ghcr.io/cmey/ib-gateway` is created on the first run; check under the repo's
+Packages that it is public (or keep it private and `docker login ghcr.io` on the VPS).
+
 ## Updating to a new IB Gateway / IBC version
 
-1. `git fetch upstream && git merge upstream/master` (expect a conflict in `stable/Dockerfile`: keep this
+1. On a branch, `git fetch upstream && git merge upstream/master` and open a PR to review it (expect a conflict in `stable/Dockerfile`: keep this
    repo's structure and take upstream's new `IB_GATEWAY_VERSION` / `IBC_VERSION`). Read the upstream diff of
-   `image-files/scripts/` and `image-files/config/` before merging.
+   `image-files/scripts/` and `image-files/config/` before merging. New
+   upstream workflow files come in with the merge: delete them unless you want them.
 2. Get the new hashes: `sha256sum` of `ibgateway-stable-standalone-linux-x64.sh` downloaded from IBKR
    (https://download2.interactivebrokers.com/installers/ibgateway/stable-standalone/ibgateway-stable-standalone-linux-x64.sh)
    and of `IBCLinux-<version>.zip` from https://github.com/IbcAlpha/IBC/releases.
