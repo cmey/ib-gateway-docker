@@ -17,7 +17,8 @@ ARG DEBIAN_FRONTEND=noninteractive
 # The installer is tried straight from IBKR first (only works while IBKR still serves this version
 # as "stable"), then from the gnzsnz mirror. Whatever the source, the hash below must match.
 ARG IB_GATEWAY_SHA256_X64="a4cccf173fbe0cc7c02d3c62914694d61e79856f68ec2adbe31e7a7a23aa173e"
-ARG IB_GATEWAY_IBKR_URL="https://download2.interactivebrokers.com/installers/ibgateway/stable-standalone/ibgateway-stable-standalone-linux-x64.sh"
+ARG IB_GATEWAY_SHA256_ARM="04273cbcb0b36f673d6d226cb8bea97278c01c7199f4628ee84c22d3af57300f"
+ARG IB_GATEWAY_IBKR_BASE="https://download2.interactivebrokers.com/installers/ibgateway/stable-standalone"
 ARG IB_GATEWAY_REPO="https://github.com/gnzsnz/ib-gateway-docker"
 ARG IBC_SHA256="cc097ca1dfa75413a5fbe02e4743050af15f3308eb6a97c769b3cff9850c80c5"
 ARG IBC_FILE="IBCLinux-${IBC_VERSION}.zip"
@@ -32,16 +33,19 @@ RUN apt-get update -y && \
   curl ca-certificates unzip && \
   apt-get clean && \
   rm -rf /var/lib/apt/lists/* && \
-  if [ "$(uname -m)" != "x86_64" ]; then \
-     echo "cmey: only x86_64 is pinned" ; exit 1 ; \
-  fi && \
-  IB_GATEWAY_FILE="ibgateway-${IB_GATEWAY_VERSION}-standalone-linux-x64.sh" && \
+  case "$(uname -m)" in \
+    x86_64) ARCH="x64" ; IB_GATEWAY_SHA256="${IB_GATEWAY_SHA256_X64}" ;; \
+    aarch64) ARCH="arm" ; IB_GATEWAY_SHA256="${IB_GATEWAY_SHA256_ARM}" ;; \
+    *) echo "cmey: unsupported architecture $(uname -m)" ; exit 1 ;; \
+  esac && \
+  IB_GATEWAY_FILE="ibgateway-${IB_GATEWAY_VERSION}-standalone-linux-${ARCH}.sh" && \
+  IB_GATEWAY_IBKR_URL="${IB_GATEWAY_IBKR_BASE}/ibgateway-stable-standalone-linux-${ARCH}.sh" && \
   IB_GATEWAY_MIRROR_URL="${IB_GATEWAY_REPO}/releases/download/ibgateway-${IB_GATEWAY_CHANNEL}%40${IB_GATEWAY_VERSION}/${IB_GATEWAY_FILE}" && \
-  echo "${IB_GATEWAY_SHA256_X64}  ${IB_GATEWAY_FILE}" > "${IB_GATEWAY_FILE}.sha256" && \
+  echo "${IB_GATEWAY_SHA256}  ${IB_GATEWAY_FILE}" > "${IB_GATEWAY_FILE}.sha256" && \
   if curl -fsSL -o "${IB_GATEWAY_FILE}" "${IB_GATEWAY_IBKR_URL}" && sha256sum --check "${IB_GATEWAY_FILE}.sha256" ; then \
     echo "cmey: IB Gateway installer from IBKR matches the pinned SHA-256" ; \
   else \
-    echo "cmey: IBKR no longer serves the pinned version, using the mirror (pinned SHA-256 still enforced)" && \
+    echo "cmey: IBKR download unreachable or a different version, using the mirror (pinned SHA-256 still enforced)" && \
     curl -fsSL -o "${IB_GATEWAY_FILE}" "${IB_GATEWAY_MIRROR_URL}" && \
     sha256sum --check "${IB_GATEWAY_FILE}.sha256" ; \
   fi && \
